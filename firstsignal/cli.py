@@ -541,8 +541,25 @@ def run(argv=None) -> int:
     return EXIT_OK
 
 
+def _utf8_streams() -> None:
+    """Write UTF-8 when output is redirected.
+
+    On Windows a pipe or file gets the ANSI code page (cp1252), so `--json > report.json`
+    or any CI job crashed on the first emoji or non-Latin file name in a log. A real
+    console already gets UTF-8 from Python, so this only changes redirected output.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main() -> None:
     """Console-script entry point."""
+    _utf8_streams()
     sys.exit(run())
 
 
