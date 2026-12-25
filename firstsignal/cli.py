@@ -177,7 +177,7 @@ def run_history(args) -> int:
     if args.history_cmd == "list":
         stored = memory.read(path)
         if stored.unreadable:
-            err.print(Text(f"firstsignal: {len(stored.unreadable)} line(s) in {path} could not be read "
+            err.print(_masked(f"firstsignal: {len(stored.unreadable)} line(s) in {path} could not be read "
                            "(bad JSON or timestamp); they are kept in the file but ignored", style="yellow"))
         incidents = stored.incidents[::-1][: max(0, args.limit)]
         if not incidents:
@@ -194,12 +194,12 @@ def run_history(args) -> int:
     if args.history_cmd == "note":
         hit = memory.set_note(path, args.id, args.text)
         if hit is None:
-            err.print(Text(f"firstsignal: no incident with id {args.id}", style="red"))
+            err.print(_masked(f"firstsignal: no incident with id {args.id}", style="red"))
             return EXIT_ERROR
         console.print(Text(f"Noted on {hit.id}."))
         return EXIT_OK
     if not memory.forget(path, args.id):
-        err.print(Text(f"firstsignal: no incident with id {args.id}", style="red"))
+        err.print(_masked(f"firstsignal: no incident with id {args.id}", style="red"))
         return EXIT_ERROR
     console.print(Text(f"Forgot {args.id}."))
     return EXIT_OK
@@ -387,7 +387,7 @@ def run_watch(args, sleep=time.sleep, clock=time.monotonic) -> int:
             def poll() -> str:
                 return pending.pop() if pending else collect_once()
     except (collectors.CollectorError, settings.SettingsError, ValueError) as exc:
-        err.print(Text(f"firstsignal: {exc}", style="red"))
+        err.print(_masked(f"firstsignal: {exc}", style="red"))
         return EXIT_ERROR
 
     redactor = Redactor(enabled=not args.no_redact, redact_ips=args.redact_ips, extra=cfg.redact_extra)
@@ -405,9 +405,9 @@ def run_watch(args, sleep=time.sleep, clock=time.monotonic) -> int:
                 failures = 0
             except collectors.CollectorError as exc:
                 failures += 1
-                err.print(Text(f"firstsignal: {exc} ({failures}/{MAX_FAILURES})", style="yellow"))
+                err.print(_masked(f"firstsignal: {exc} ({failures}/{MAX_FAILURES})", style="yellow"))
                 if failures >= MAX_FAILURES:
-                    err.print(Text("firstsignal: source unavailable, stopping", style="red"))
+                    err.print(_masked("firstsignal: source unavailable, stopping", style="red"))
                     return EXIT_ERROR
                 events = []
             for ev in events:
@@ -442,7 +442,7 @@ def run_watch(args, sleep=time.sleep, clock=time.monotonic) -> int:
             paths = write_outputs(args.out_dir, build_report_md(meta, peak, commands, ai_result, seen), report,
                                   render_html(report) if args.html else None)
         except OSError as exc:
-            err.print(Text(f"firstsignal: cannot write reports: {exc}", style="red"))
+            err.print(_masked(f"firstsignal: cannot write reports: {exc}", style="red"))
             return EXIT_ERROR
     if chatty:
         console.print(Text(f"\nStopped after {watcher.ticks} checks. Peak severity: {peak.severity}."))
@@ -470,7 +470,7 @@ def run(argv=None) -> int:
         patterns = resolve_packs(pack_names) + cfg.patterns
         text, target, since, ctx = collect(args)
     except (collectors.CollectorError, settings.SettingsError, ValueError) as exc:
-        err.print(Text(f"firstsignal: {exc}", style="red"))
+        err.print(_masked(f"firstsignal: {exc}", style="red"))
         return EXIT_ERROR
 
     bundle = ctx.get("archive", {}).get("result")
@@ -502,7 +502,7 @@ def run(argv=None) -> int:
     ai_result = None
     if args.ai:
         if args.no_redact:
-            err.print(Text("firstsignal: --ai is ignored with --no-redact (unredacted logs are never sent)",
+            err.print(_masked("firstsignal: --ai is ignored with --no-redact (unredacted logs are never sent)",
                            style="yellow"))
         else:
             ai_result = ai.hypothesize(analysis, meta, args.ai_provider or cfg.ai_provider,
@@ -515,7 +515,7 @@ def run(argv=None) -> int:
                 Path(args.history) if args.history else memory.default_path(),
                 memory.from_analysis(analysis, target, args.source))
         except OSError as exc:
-            err.print(Text(f"firstsignal: history not updated: {exc}", style="yellow"))
+            err.print(_masked(f"firstsignal: history not updated: {exc}", style="yellow"))
     seen = memory.matches_as_dicts(matches)
 
     commands = safe_next_commands(ctx, analysis)
@@ -525,9 +525,10 @@ def run(argv=None) -> int:
         try:
             paths = write_outputs(args.out_dir, build_report_md(meta, analysis, commands, ai_result, seen), report,
                                   render_html(report) if args.html else None,
-                                  build_ticket_note(meta, analysis) if bundle is not None else None)
+                                  build_ticket_note(meta, analysis, redaction=redactor.describe())
+                                  if bundle is not None else None)
         except OSError as exc:
-            err.print(Text(f"firstsignal: cannot write reports: {exc}", style="red"))
+            err.print(_masked(f"firstsignal: cannot write reports: {exc}", style="red"))
             return EXIT_ERROR
 
     if args.json:
@@ -539,6 +540,14 @@ def run(argv=None) -> int:
     if args.fail_on and SEVERITY_RANK[analysis.severity] >= SEVERITY_RANK[args.fail_on]:
         return EXIT_THRESHOLD
     return EXIT_OK
+
+
+_ERROR_REDACTOR = Redactor()
+
+
+def _masked(message: str, style: str | None = None) -> Text:
+    """An error or warning line with secrets masked: paths and command errors can carry a URL password."""
+    return Text(_ERROR_REDACTOR(message), style=style or "")
 
 
 def main() -> None:

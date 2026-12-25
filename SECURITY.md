@@ -19,7 +19,7 @@ Include the following information:
 ### What firstsignal does
 - Reads logs through `journalctl`, `docker logs` or `podman logs`, `kubectl logs`, a file you name, or a support bundle (`archive`)
 - Runs those tools with a fixed argument list and no shell; values that look like options are rejected
-- Masks secrets in every output by default (terminal, Markdown, JSON, HTML, the ticket note, the AI payload): passwords, tokens and keys, credentials in URLs, `Authorization` headers at any length, whole private-key blocks, emails, and long random-looking tokens found by an entropy check. In `archive` mode IP addresses are masked too
+- Masks secrets in every output by default (terminal, Markdown, JSON, HTML, the ticket note, the AI payload): passwords, tokens and keys (including environment names such as `DB_PASSWORD=`), credentials in URLs, `Authorization` headers at any length, whole private-key blocks, emails, payment card numbers, and long random-looking tokens found by an entropy check. Error messages are masked too. In `archive` mode, and with `--redact-ips`, IPv4 and IPv6 addresses are masked
 - Writes `report.md` and `report.json` (plus `report.html` with `--html`, and `ticket-note.md` for `archive` runs) to the directory you choose
 - Keeps incident history in one local file (`~/.firstsignal/history.jsonl`, mode 0600) holding pattern names, counts, targets, times and your notes, never log text
 - Sends nothing over the network unless you pass `--ai`

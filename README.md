@@ -218,7 +218,7 @@ Options go after the source, for example `firstsignal file --path app.log --json
 | `--max-bytes N` | Analyze only the last N bytes. Default 5,000,000 |
 | `--timeout N` | Seconds to wait for `journalctl`, `docker` or `kubectl`. Default 60 |
 | `--no-history`, `--history FILE` | Skip incident memory; use a different history file |
-| `--no-redact`, `--redact-ips` | Turn secret masking off; also mask IPv4 addresses |
+| `--no-redact`, `--redact-ips` | Turn secret masking off; also mask IP addresses (IPv4 and IPv6) |
 | `--ai`, `--ai-provider`, `--ai-model` | Optional AI hypothesis, see below |
 | `--include GLOB`, `--max-files N`, `--max-total-mb N` | `archive` only: also analyze files matching a pattern (repeatable); most log files to read (default 200); stop if the bundle unpacks to more than this (default 1024) |
 
@@ -276,7 +276,23 @@ firstsignal file --path app.log --ai --ai-provider ollama --ai-model llama3.1
 
 Environment: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `FIRSTSIGNAL_AI_KEY`; `FIRSTSIGNAL_AI_PROVIDER`, `FIRSTSIGNAL_AI_MODEL`, `FIRSTSIGNAL_AI_BASE_URL`.
 
-Redaction uses known secret shapes, whole private-key blocks, and an entropy check for long random-looking tokens. It cannot promise to catch every secret. Long hex values (32+ characters), such as hashes and container ids, are masked as well. See [SECURITY.md](SECURITY.md).
+### What is masked by default
+
+Masking applies to every output: terminal, Markdown, JSON, HTML, the ticket note, the AI payload and error messages.
+
+| Masked by default | Masked only when asked | Never masked |
+|---|---|---|
+| Passwords, tokens and keys in `key=value` and JSON form, including `DB_PASSWORD=`, `PGPASSWORD=`, `MYSQL_ROOT_PASSWORD=` | IPv4 and IPv6 addresses (`--redact-ips`; on by default in `archive` mode) | Host names, file paths, pod and service names |
+| Credentials in URLs; `Authorization`, Bearer and Basic values at any length | | UUIDs, short hex ids, timestamps |
+| Whole private-key blocks; JWTs; AWS, GitHub, Slack and OpenAI-style keys | | |
+| Emails; payment card numbers (issuer prefix and Luhn check) | | |
+| Long random-looking tokens (entropy check), and hex of 32+ characters, so long hashes and container ids too | | |
+
+The ticket note ends with one line saying what was masked for that run. With `--no-redact` it says the note is NOT redacted.
+
+Redaction cannot promise to catch every secret. Review what your logs contain before you share a report outside your team. See [SECURITY.md](SECURITY.md).
+
+**The history file** (`~/.firstsignal/history.jsonl`) stores, per incident: an id, when it was first and last seen, the target (a path, container or unit name), the source type, the severity, the finding keys and their counts, the earliest finding, the run count and your note. It stores no log lines.
 
 ## How it works
 
