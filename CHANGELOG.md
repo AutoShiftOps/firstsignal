@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-25
+
+Fixes from a QA pass on 0.3.0 with messy real-world logs: what is safe to paste into a ticket, a false alarm on healthy logs, and a Windows crash.
+
+### Fixed (redaction, #81)
+- Environment-style secret names leaked in clear text: `DB_PASSWORD=`, `PGPASSWORD=`, `MYSQL_ROOT_PASSWORD=`, `REDIS_PASSWORD=`, `SECRET_KEY_BASE=` and similar are now masked
+- Payment card numbers are masked by default (13 to 19 digits, real issuer prefix, Luhn check); epoch times, dates and most ids are left alone
+- IPv6 addresses are masked with `--redact-ips` and in `archive` mode, as IPv4 already was; clock times, durations and MAC addresses are not mistaken for them
+- The ticket note claimed "secrets, emails and IP addresses were masked" even with `--no-redact`. Its last line now states what was actually masked for that run, and says NOT redacted when masking was off
+- Error and warning messages are masked too (a `--path` with a password in it was printed as typed)
+
+### Fixed (detection, #82)
+- A line logged at INFO or DEBUG no longer raises a critical crash or saturation finding, and a match inside quotes on such a line is ignored. A runbook title such as "what to do when out of memory" rated a healthy log CRITICAL and failed `--fail-on`. Lines with no level (kernel OOM killer, PostgreSQL `LOG:`) and access-log status codes are matched as before
+
+### Fixed (Windows, #90)
+- `--json` to a pipe or a file (`> report.json`, CI) crashed on Windows with `UnicodeEncodeError` on the first emoji or non-Latin file name. Redirected output is now UTF-8 on every platform
+
+### Documentation
+- README: "What is masked by default", and what the history file stores
+
 ## [0.3.0] - 2026-11-16
 
 Support bundles, stack traces, stricter redaction and published accuracy. Reports now say "earliest observed matching signature" and never claim a root cause outside the labelled AI hypothesis.

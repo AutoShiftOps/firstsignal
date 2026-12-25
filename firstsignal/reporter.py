@@ -256,7 +256,7 @@ def build_report_json(meta: dict, analysis: Analysis, commands, ai: AIResult | N
     }
 
 
-def build_ticket_note(meta: dict, analysis: Analysis, limit: int = 5) -> str:
+def build_ticket_note(meta: dict, analysis: Analysis, limit: int = 5, redaction: str | None = None) -> str:
     """A short, redacted summary to paste into a support ticket as an internal note."""
     st = analysis.stats
     arc = st.get("archive") or {}
@@ -278,7 +278,7 @@ def build_ticket_note(meta: dict, analysis: Analysis, limit: int = 5) -> str:
     else:
         out.append("No known failure pattern matched. Read the top repeating lines in the full report.")
     out += ["", "Advisory: pattern matches in the supplied logs, not a confirmed root cause. "
-            "Secrets, emails and IP addresses were masked; review before sharing outside the team."]
+            + (redaction or "Review before sharing outside the team.")]
     return "\n".join(out) + "\n"
 
 

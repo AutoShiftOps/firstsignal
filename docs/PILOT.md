@@ -29,10 +29,10 @@ more than twenty polished ones. The pilot is free, nothing is sold, and you can 
 
 ## Five-minute start
 
-Requires Python 3.10 or later on Linux, macOS or Windows. On RHEL, Rocky or AlmaLinux 8 and 9 the system Python is too old: run `sudo dnf install -y python3.11 python3.11-pip` and use `python3.11 -m pip install --user "firstsignal>=0.3.0"`.
+Requires Python 3.10 or later on Linux, macOS or Windows. On RHEL, Rocky or AlmaLinux 8 and 9 the system Python is too old: run `sudo dnf install -y python3.11 python3.11-pip` and use `python3.11 -m pip install --user "firstsignal>=0.3.1"`.
 
 ```bash
-pipx install "firstsignal>=0.3.0"        # or: pip install "firstsignal>=0.3.0"
+pipx install "firstsignal>=0.3.1"        # or: pip install "firstsignal>=0.3.1"
 firstsignal --version
 
 # a quick look at a sample incident (no setup)

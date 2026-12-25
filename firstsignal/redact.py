@@ -1,13 +1,15 @@
 """Secret redaction. Applied to everything that leaves the process: reports and AI prompts.
 
 Three layers:
-1. Known shapes: credentials in URLs, Authorization headers, key=value secrets, JWTs, vendor keys.
+1. Known shapes: credentials in URLs, Authorization headers, key=value secrets (DB_PASSWORD= too), JWTs,
+   vendor keys, payment card numbers (Luhn-checked); IPv4 and IPv6 addresses when asked.
 2. Whole private-key blocks, including when they span several log lines.
 3. An entropy backstop for long random-looking tokens that match no known shape.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import re
 from collections import Counter
@@ -23,7 +25,9 @@ _RULES = [
      r"\1 <REDACTED>"),
     # key=value / "key": "value" secrets
     (re.compile(
-        r"(\b(?:password|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key"
+        # an optional prefix covers environment-style names: DB_PASSWORD, PGPASSWORD, MYSQL_ROOT_PASSWORD
+        r"(\b(?:[A-Za-z0-9]+[_-])*(?:pg)?(?:password|passwd|pwd|secret|secret[_-]?key(?:[_-]?base)?|token"
+        r"|api[_-]?key|apikey|access[_-]?key|private[_-]?key"
         r"|client[_-]?secret|session[_-]?id|cookie)\b[\"']?\s*[:=]\s*[\"']?)[^\s\"',;&}]+",
         re.IGNORECASE), r"\1<REDACTED>"),
     # JSON Web Tokens
@@ -50,6 +54,40 @@ MIN_HEX_SECRET = 32          # shorter hex is usually a request id or short comm
 MIN_ENTROPY = 3.5            # bits per character for mixed tokens
 
 _IPV4 = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
+# IPv6 candidates; each one is confirmed with ipaddress, so clock times (12:02:14) and MACs stay
+_IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+# Payment cards: 13-19 digits with optional single spaces or dashes, a real issuer prefix and a Luhn check.
+# Epoch times (1...), dates (19.., 20..) and most ids fail the prefix or the check.
+_CARD = re.compile(r"(?<![\d.])(?:4|5[1-5]|2[2-7]|3[4-9]|6[05])\d(?:[ -]?\d){11,17}(?![\d.])")
+
+
+def _ipv6(m: re.Match) -> str:
+    try:
+        ipaddress.IPv6Address(m.group(0))
+    except ValueError:
+        return m.group(0)
+    return "<IP>"
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch)
+        if i % 2:
+            n = n * 2 - 9 if n > 4 else n * 2
+        total += n
+    return total % 10 == 0
+
+
+def _card(m: re.Match) -> str:
+    text = m.group(0)
+    # try the whole run, then shorter runs ending at a separator, so "4111 1111 1111 1111 2026" still masks
+    ends = [len(text)] + [i for i in range(len(text) - 1, 0, -1) if text[i] in " -"]
+    for end in ends:
+        digits = re.sub(r"\D", "", text[:end])
+        if 13 <= len(digits) <= 19 and _luhn(digits):
+            return "<CARD>" + text[end:]
+    return text
 
 
 class Redactor:
@@ -57,9 +95,10 @@ class Redactor:
 
     def __init__(self, enabled: bool = True, redact_ips: bool = False, extra=()):
         self.enabled = enabled
-        self.rules = list(_RULES)
+        self.redact_ips = redact_ips
+        self.rules = list(_RULES) + [(_CARD, _card)]
         if redact_ips:
-            self.rules.append((_IPV4, "<IP>"))
+            self.rules += [(_IPV4, "<IP>"), (_IPV6, _ipv6)]
         for rx in extra:
             self.rules.append((rx if hasattr(rx, "sub") else re.compile(rx), "<REDACTED>"))
 
@@ -70,6 +109,14 @@ class Redactor:
         for rx, repl in self.rules:
             text = rx.sub(repl, text)
         return _TOKEN.sub(lambda m: "<REDACTED>" if looks_like_secret(m.group(0)) else m.group(0), text)
+
+    def describe(self) -> str:
+        """One sentence on what was masked, for notes a person may forward. Never claims more than was done."""
+        if not self.enabled:
+            return "NOT redacted (--no-redact): this note contains raw log text, including any secrets."
+        what = "Secrets, private keys, emails and card numbers were masked"
+        what += ", and IP addresses (IPv4 and IPv6)" if self.redact_ips else "; IP addresses were not"
+        return what + ". Review before sharing outside the team."
 
     def mask_blocks(self, text: str) -> str:
         """Replace whole private-key blocks. Call on the full text before splitting it into lines."""

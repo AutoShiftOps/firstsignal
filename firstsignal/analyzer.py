@@ -59,6 +59,33 @@ class Analysis:
     severity: str
 
 
+def _inside_quotes(text: str, pos: int) -> bool:
+    """True when pos sits inside a double-quoted string on the line (a title, a message being quoted)."""
+    before = text[:pos].replace('\\"', "")
+    return before.count('"') % 2 == 1 or before.count("\u201c") > before.count("\u201d")
+
+
+def _counts(pat, text: str, quiet: bool) -> bool:
+    """Whether a pattern match on this text counts.
+
+    On a line its own logger marked INFO or DEBUG, a critical crash or saturation pattern does not
+    count, and neither does a match inside quotes: such lines quote or describe a failure ("read
+    runbook 'what to do when out of memory'"), they do not report one. Lines with no level (kernel
+    OOM killer, PostgreSQL LOG lines) are matched as before.
+    """
+    m = pat.regex.search(text)
+    if m is None:
+        return False
+    if not quiet:
+        return True
+    if pat.severity == "critical" and pat.signal in ("saturation", "errors"):
+        return False
+    # quoted only when the whole match sits inside one quoted string; an access log's
+    # '"GET / HTTP/1.1" 500' starts inside the quotes but reports a real status outside them
+    quoted = _inside_quotes(text, m.start()) and not any(q in m.group(0) for q in '"\u201c\u201d')
+    return not quoted
+
+
 def normalize_line(line: str) -> str:
     """Collapse the variable parts of a line so repeats group together."""
     line = line.strip()
@@ -130,8 +157,10 @@ def analyze(
         rank = ev_group.causal_rank() if ev_group.multiline else {head_no: 0}
         exc = ev_group.exception_line() if ev_group.multiline else None
         hit = False
+        quiet = LEVEL_RANK[ev.level] <= LEVEL_RANK["info"]
         for pat in patterns:
-            match = next(((no, raw) for no, raw, t in texts if t and pat.regex.search(t)), None)
+            match = next(((no, raw) for no, raw, t in texts
+                          if t and _counts(pat, t, quiet and no == head_no)), None)
             if match is None:
                 continue
             hit = True

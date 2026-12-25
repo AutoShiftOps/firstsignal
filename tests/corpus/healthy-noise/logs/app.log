@@ -7,3 +7,5 @@
 2026-10-08T10:00:12Z INFO  [http] GET /api/orders 200 41ms
 2026-10-08T10:00:13Z DEBUG [db] pool stats: active=3 idle=7 max=10
 2026-10-08T10:00:15Z INFO  [http] GET /healthz 200 1ms kube-probe/1.30
+2026-10-08T10:00:16Z INFO  [audit] user ops-bot read runbook "what to do when out of memory"
+2026-10-08T10:00:17Z INFO  [boot] disk alert rule loaded: warn before no space left on device
