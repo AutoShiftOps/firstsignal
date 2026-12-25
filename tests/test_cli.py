@@ -154,3 +154,25 @@ def test_podman_source_and_engine(monkeypatch, capsys):
     assert any(c["cmd"].startswith("podman inspect") for c in report["safe_next_commands"])
     cli.run(["docker", "--container", "api", "--json", "--no-write", "--no-history"])   # docker absent: podman
     assert seen[-1] == "podman"
+
+
+def test_json_to_a_pipe_survives_a_non_utf8_code_page(tmp_path):
+    """Windows gives pipes and files the ANSI code page; --json must still work (QA run on 0.3.0)."""
+    import json as _json
+    import os
+    import subprocess
+    import sys
+
+    log = tmp_path / "app.log"
+    log.write_text("2026-11-18T09:17:03Z ERROR [api] 🛒 checkout failed: connection refused (журнал)\n",
+                   encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    proc = subprocess.run(
+        [sys.executable, "-c", "from firstsignal.cli import main; main()",
+         "file", "--path", str(log), "--json", "--no-write", "--no-history"],
+        capture_output=True, env=env, timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-800:]
+    report = _json.loads(proc.stdout.decode("utf-8"))
+    assert "conn_refused" in report["findings"]
+    assert "🛒" in _json.dumps(report, ensure_ascii=False)
