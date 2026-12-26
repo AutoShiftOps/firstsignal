@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import errno
 import gzip
 import os
@@ -85,6 +86,8 @@ def from_journal(unit: str, since: str = "30 min ago", timeout: int = DEFAULT_TI
     if not entries and any(hint in err.lower() for hint in _JOURNAL_DENIED):
         raise CollectorError("journalctl returned no entries because this user may not read the system journal. "
                              "Run with sudo, or join the systemd-journal group (adm on Debian/Ubuntu, wheel on RHEL)")
+    if not entries or all(line.strip() == "No journal files were found." for line in entries):
+        raise CollectorError(f"no journal entries for unit {unit} in that window")
     return out
 
 
@@ -149,11 +152,25 @@ def from_file(path: str, max_bytes: int = DEFAULT_MAX_BYTES) -> str:
                 return fh.read()
         size = os.path.getsize(path)
         with open(path, "rb") as fh:
+            bom = fh.read(2)
+            if bom in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+                encoding = "utf-16-le" if bom == codecs.BOM_UTF16_LE else "utf-16-be"
+                if max_bytes > 0 and size - 2 > max_bytes:
+                    # Align the bounded tail to a code unit and discard the partial line.
+                    fh.seek((size - max_bytes + 1) // 2 * 2)
+                    text = fh.read().decode(encoding, errors="replace").partition("\n")[2]
+                else:
+                    text = fh.read().decode(encoding, errors="replace")
+                return text.replace("\r\n", "\n")
+            fh.seek(0)
             if max_bytes > 0 and size > max_bytes:
                 fh.seek(size - max_bytes)
                 fh.readline()  # drop the partial first line
             # Windows logs end lines with CRLF; normalize so every source looks the same.
-            return fh.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+            data = fh.read()
+            if data and data.count(b"\x00") > len(data) // 4:
+                raise CollectorError("file looks UTF-16; 0 usable lines. Save it with a BOM or as UTF-8")
+            return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
     except OSError as exc:
         hint = " (try sudo; system logs such as /var/log/messages are readable by root only)" \
             if exc.errno == errno.EACCES else ""

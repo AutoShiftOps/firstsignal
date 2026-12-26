@@ -185,3 +185,29 @@ def test_file_with_crlf_line_endings(tmp_path):
     f = tmp_path / "win.log"
     f.write_bytes(b"ERROR one\r\nERROR two\r\n")
     assert collectors.from_file(str(f)) == "ERROR one\nERROR two\n"
+
+
+@pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
+def test_windows_log_with_bom(tmp_path, encoding):
+    path = tmp_path / "windows.log"
+    text = "start\r\nError: disk full\r\n"
+    path.write_bytes(("\ufeff" + text).encode(encoding))
+    assert collectors.from_file(str(path)) == text.replace("\r\n", "\n")
+    assert collectors.from_file(str(path), max_bytes=39) == "Error: disk full\n"
+
+
+def test_bomless_utf16_warns(tmp_path):
+    path = tmp_path / "windows.log"
+    path.write_bytes("Error: disk full".encode("utf-16-le"))
+    with pytest.raises(CollectorError, match="file looks UTF-16"):
+        collectors.from_file(str(path))
+
+
+@pytest.mark.parametrize("out, err", [
+    ("-- No entries --\n", "No journal files were found.\n"),
+    ("No journal files were found.\n", ""),
+])
+def test_empty_journal(monkeypatch, out, err):
+    monkeypatch.setattr(collectors, "_run_full", lambda *args: (out, err))
+    with pytest.raises(CollectorError, match="no journal entries for unit app in that window"):
+        collectors.from_journal("app")
